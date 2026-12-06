@@ -2,52 +2,79 @@ import os
 import time
 
 import cv2
-import numpy as np
-import mediapipe as mp
-from mediapipe.tasks import python as mp_python
-from mediapipe.tasks.python import vision
+
+from src.alerts import AlertManager
+from src.blink import LEFT_EYE, RIGHT_EYE, BlinkDetector, eye_measurements
+from src.camera import open_camera
+from src.config import load_config
+from src.face_landmarks import FaceLandmarkDetector
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG_PATH = os.path.join(BASE_DIR, "config.yaml")
 MODEL_PATH = os.path.join(BASE_DIR, "models", "face_landmarker.task")
+WINDOW_NAME = "Goz Sagligi Asistani"
 
-LEFT_EYE = [33, 160, 158, 133, 153, 144]
-RIGHT_EYE = [362, 385, 387, 263, 373, 380]
-
-
-def eye_aspect_ratio(points):
-    p1, p2, p3, p4, p5, p6 = points
-    vertical_1 = np.linalg.norm(p2 - p6)
-    vertical_2 = np.linalg.norm(p3 - p5)
-    horizontal = np.linalg.norm(p1 - p4)
-    if horizontal == 0:
-        return 0.0
-    return (vertical_1 + vertical_2) / (2.0 * horizontal)
+WHITE = (255, 255, 255)
+GREEN = (0, 220, 0)
+RED = (0, 0, 255)
+YELLOW = (0, 220, 255)
 
 
-def create_landmarker():
-    if not os.path.exists(MODEL_PATH):
-        raise FileNotFoundError(
-            f"Model dosyası bulunamadı: {MODEL_PATH}\n"
-            "README'deki adımlarla models/face_landmarker.task dosyasını indirin."
-        )
-    options = vision.FaceLandmarkerOptions(
-        base_options=mp_python.BaseOptions(model_asset_path=MODEL_PATH),
-        running_mode=vision.RunningMode.VIDEO,
-        num_faces=1,
-    )
-    return vision.FaceLandmarker.create_from_options(options)
+def draw_panel(frame, lines):
+    line_height = 26
+    width = 420
+    height = line_height * len(lines) + 14
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (10, 10), (10 + width, 10 + height), (0, 0, 0), -1)
+    cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
+    for i, (text, color) in enumerate(lines):
+        cv2.putText(frame, text, (22, 38 + i * line_height),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+
+
+def draw_progress(frame, progress):
+    h, w = frame.shape[:2]
+    x1, y1, x2, y2 = 40, h - 50, w - 40, h - 30
+    cv2.rectangle(frame, (x1, y1), (x2, y2), WHITE, 2)
+    cv2.rectangle(frame, (x1, y1), (x1 + int((x2 - x1) * progress), y2), YELLOW, -1)
+
+
+def draw_banner(frame, text):
+    h, w = frame.shape[:2]
+    cv2.rectangle(frame, (0, h - 60), (w, h), (0, 0, 190), -1)
+    cv2.putText(frame, text, (20, h - 22), cv2.FONT_HERSHEY_SIMPLEX, 0.8, WHITE, 2)
 
 
 def main():
-    landmarker = create_landmarker()
+    config = load_config(CONFIG_PATH)
+    camera_cfg = config["kamera"]
+    blink_cfg = config["goz_kirpma"]
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-    if not cap.isOpened():
+    if blink_cfg["yontem"] != "ear":
+        print("Klasik yöntem henüz eklenmedi, EAR yöntemi kullanılıyor.")
+
+    detector = FaceLandmarkDetector(MODEL_PATH)
+    cap = open_camera(camera_cfg["indeks"])
+    if cap is None:
         print("Kamera açılamadı! Başka bir uygulama kamerayı kullanıyor olabilir.")
+        detector.close()
         return
 
-    start_time = time.time()
-    last_timestamp = -1
+    blink = BlinkDetector(
+        threshold_ratio=blink_cfg["esik_orani"],
+        min_duration=blink_cfg["min_sure_sn"],
+        max_duration=blink_cfg["max_sure_sn"],
+        rate_window=blink_cfg["hiz_penceresi_sn"],
+        calibration_seconds=blink_cfg["kalibrasyon_sn"],
+        adaptive=blink_cfg["uyarlanabilir_esik"],
+        baseline_window=blink_cfg["taban_penceresi_sn"],
+        single_eye_turn=blink_cfg["tek_goz_esigi"],
+        max_turn=blink_cfg["bas_donuk_esigi"],
+    )
+    alerts = AlertManager(cooldown_seconds=blink_cfg["uyari_bekleme_sn"])
+    blink.start_calibration(time.time())
+    fps = 0.0
+    previous_time = time.time()
 
     while True:
         ok, frame = cap.read()
@@ -55,43 +82,73 @@ def main():
             print("Kameradan görüntü alınamadı.")
             break
 
-        frame = cv2.flip(frame, 1)
-        h, w = frame.shape[:2]
+        if camera_cfg["ayna_goruntusu"]:
+            frame = cv2.flip(frame, 1)
+        now = time.time()
+        frame_time = now - previous_time
+        previous_time = now
+        if frame_time > 0:
+            fps = 1.0 / frame_time if fps == 0 else 0.9 * fps + 0.1 / frame_time
+        landmarks = detector.detect(frame)
+        lines = []
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-
-        timestamp = int((time.time() - start_time) * 1000)
-        if timestamp <= last_timestamp:
-            timestamp = last_timestamp + 1
-        last_timestamp = timestamp
-
-        result = landmarker.detect_for_video(mp_image, timestamp)
-
-        if result.face_landmarks:
-            landmarks = result.face_landmarks[0]
-            points = np.array([[lm.x * w, lm.y * h] for lm in landmarks])
-
-            left_pts = points[LEFT_EYE]
-            right_pts = points[RIGHT_EYE]
-
-            for (x, y) in np.vstack([left_pts, right_pts]):
-                cv2.circle(frame, (int(x), int(y)), 2, (0, 255, 0), -1)
-
-            ear = (eye_aspect_ratio(left_pts) + eye_aspect_ratio(right_pts)) / 2.0
-            cv2.putText(frame, f"EAR: {ear:.3f}", (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+        if landmarks is None:
+            blink.face_lost()
+            lines.append(("Yuz bulunamadi", RED))
         else:
-            cv2.putText(frame, "Yuz bulunamadi", (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
+            measurements = eye_measurements(landmarks)
+            blink.update(measurements, now)
+            eye_color = YELLOW if blink.paused else (RED if blink.is_closed else GREEN)
+            for x, y in landmarks[LEFT_EYE + RIGHT_EYE]:
+                cv2.circle(frame, (int(x), int(y)), 2, eye_color, -1)
+            shown_ear = measurements[blink.mode] if not blink.calibrating else measurements["iki_goz"]
+            lines.append((f"EAR: {shown_ear:.3f}   FPS: {fps:.0f}", WHITE))
+            lines.append((f"Bas donuklugu: {measurements['donukluk']:+.2f}", WHITE))
 
-        cv2.imshow("Goz Sagligi Asistani", frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
+        if blink.calibrating:
+            lines.append(("KALIBRASYON: gozler acik, ekrana bakin", YELLOW))
+            draw_progress(frame, blink.calibration_progress(now))
+        else:
+            rate = blink.blink_rate(now)
+            rate_text = f"Kirpma/dk: {rate:.1f}" if rate is not None else "Kirpma/dk: olculuyor..."
+            rate_color = RED if rate is not None and rate < blink_cfg["uyari_esigi_dk"] else GREEN
+            mode_names = {"iki_goz": "iki goz", "sol": "tek goz (sol)", "sag": "tek goz (sag)"}
+            if blink.paused:
+                lines.append(("Yuz yana donuk: olcum durduruldu", YELLOW))
+            else:
+                lines.append((f"Olcum: {mode_names[blink.mode]}", WHITE))
+            lines.append((f"Esik: {blink.threshold:.3f}  (taban: {blink.baseline:.3f})", WHITE))
+            lines.append((f"Toplam kirpma: {blink.total_blinks}", WHITE))
+            lines.append((rate_text, rate_color))
+            lines.append((f"Uzun kapanma: {blink.long_closures}", WHITE))
+            if blink.last_blink_time is not None and now - blink.last_blink_time < 0.4:
+                lines.append(("KIRPMA!", YELLOW))
+
+            if rate is not None and blink.window_full(now) and rate < blink_cfg["uyari_esigi_dk"]:
+                alerts.trigger(
+                    key="kirpma",
+                    title="Göz Sağlığı Asistanı",
+                    message=(f"Göz kırpma hızınız düştü (dakikada {rate:.0f}).\n"
+                             "Gözlerinizi nemlendirmek için birkaç kez yavaşça göz kırpın."),
+                    banner_text="Goz kirpmayi unutma!",
+                    now=now,
+                )
+
+        draw_panel(frame, lines)
+        banner = alerts.active_banner(now)
+        if banner:
+            draw_banner(frame, banner)
+
+        cv2.imshow(WINDOW_NAME, frame)
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord("q"):
             break
+        if key == ord("c"):
+            blink.start_calibration(now)
 
     cap.release()
     cv2.destroyAllWindows()
-    landmarker.close()
+    detector.close()
 
 
 if __name__ == "__main__":

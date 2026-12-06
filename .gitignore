@@ -1,16 +1,12 @@
-# Python
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .venv/
 venv/
 
-# Editor
 .vscode/
 
-# Kişisel kullanım kayıtları (repoya gönderilmez)
 logs/
 
-# Sistem
 desktop.ini
 Thumbs.db

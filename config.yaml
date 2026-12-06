@@ -4,9 +4,15 @@ kamera:
 
 goz_kirpma:
   yontem: "ear"
+  kalibrasyon_sn: 5
   esik_orani: 0.72
-  min_kare: 2
+  min_sure_sn: 0.06
   max_sure_sn: 0.4
+  uyarlanabilir_esik: true
+  taban_penceresi_sn: 3
+  tek_goz_esigi: 0.25
+  bas_donuk_esigi: 0.6
+  hiz_penceresi_sn: 60
   uyari_esigi_dk: 8
   uyari_bekleme_sn: 300
 

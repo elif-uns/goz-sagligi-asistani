@@ -10,7 +10,7 @@ veren bir görüntü çözümleme uygulaması.
 
 ## Durum
 - [x] Yüz noktası tespiti ve göz açıklık oranı (EAR)
-- [ ] Göz kırpma algılama, kişiye özel kalibrasyon ve uyarı
+- [x] Göz kırpma algılama, kişiye özel kalibrasyon ve uyarı
 - [ ] Klasik yöntem: Haar Cascade + koyu piksel oranı ile göz kırpma
 - [ ] EAR canlı grafiği (hata ayıklama görünümü)
 - [ ] Ekran mesafesi kestirimi (iris çapı ve gözler arası mesafe)
@@ -33,4 +33,12 @@ Yüz noktası modeli `models/face_landmarker.task` dosyasıdır
 
 Ayarlar `config.yaml` dosyasından değiştirilebilir.
 
-Çıkmak için kamera penceresi seçiliyken `q` tuşuna basın.
+## Kullanım
+
+Program açıldığında 5 saniyelik kalibrasyon yapılır: bu sürede gözlerinizi
+açık tutup ekrana bakın.
+
+| Tuş | İşlev |
+|---|---|
+| `c` | Kalibrasyonu yeniden yap |
+| `q` | Çıkış |
