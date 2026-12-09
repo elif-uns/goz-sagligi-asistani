@@ -15,6 +15,8 @@ goz_kirpma:
   hiz_penceresi_sn: 60
   uyari_esigi_dk: 8
   uyari_bekleme_sn: 300
+  klasik_esik_orani: 0.9
+  klasik_karanlik_katsayi: 0.6
 
 mesafe:
   yontem: "iris"
@@ -23,12 +25,23 @@ mesafe:
   uyari_acilma_cm: 45
   uyari_kapanma_cm: 50
   uyari_suresi_sn: 3
+  uyari_bekleme_sn: 60
+  goz_arasi_mm_varsayilan: 63
+  varsayilan_gorus_acisi: 60
+  yumusatma: 0.2
 
 mola_20_20_20:
   calisma_suresi_dk: 20
   mola_suresi_sn: 20
   bas_yonu_yontemi: "burun"
+  burun_esigi: 0.3
+  yukari_esigi: 0.12
+  yaw_esigi_derece: 25
+  pitch_esigi_derece: 15
+  uyari_tekrar_sn: 60
   demo_modu: false
+  demo_calisma_sn: 30
+  demo_mola_sn: 5
 
 kayit:
   klasor: "logs"

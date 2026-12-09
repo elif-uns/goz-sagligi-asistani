@@ -11,11 +11,11 @@ veren bir görüntü çözümleme uygulaması.
 ## Durum
 - [x] Yüz noktası tespiti ve göz açıklık oranı (EAR)
 - [x] Göz kırpma algılama, kişiye özel kalibrasyon ve uyarı
-- [ ] Klasik yöntem: Haar Cascade + koyu piksel oranı ile göz kırpma
-- [ ] EAR canlı grafiği (hata ayıklama görünümü)
-- [ ] Ekran mesafesi kestirimi (iris çapı ve gözler arası mesafe)
-- [ ] Baş yönü tespiti (burun oranı ve solvePnP)
-- [ ] 20-20-20 hatırlatıcısı ve sunum için demo modu
+- [x] Klasik yöntem: Haar Cascade + koyu piksel oranı ile göz kırpma
+- [x] EAR canlı grafiği (hata ayıklama görünümü)
+- [x] Ekran mesafesi kestirimi (iris çapı ve gözler arası mesafe)
+- [x] Baş yönü tespiti (burun oranı ve solvePnP)
+- [x] 20-20-20 hatırlatıcısı ve sunum için demo modu
 - [ ] Kullanım kaydı, günlük rapor ve Streamlit panosu
 - [ ] Doğrulama deneyleri ve sonuç tabloları
 
@@ -38,7 +38,17 @@ Ayarlar `config.yaml` dosyasından değiştirilebilir.
 Program açıldığında 5 saniyelik kalibrasyon yapılır: bu sürede gözlerinizi
 açık tutup ekrana bakın.
 
+Ekran mesafesini doğru ölçmek için bir kez mesafe kalibrasyonu yapın:
+ekrandan 50 cm uzağa oturup `k` tuşuna basın. Kalibrasyon `logs/kalibrasyon.json`
+dosyasına kaydedilir ve sonraki açılışlarda tekrar kullanılır.
+
 | Tuş | İşlev |
 |---|---|
-| `c` | Kalibrasyonu yeniden yap |
+| `c` | Göz ve baş pozisyonu kalibrasyonunu yeniden yap |
+| `k` | Mesafe kalibrasyonu (50 cm uzaktayken) |
+| `d` | Sinyal grafiğini ve klasik yöntemin göz bölgelerini göster/gizle |
+| `m` | Aktif göz kırpma yöntemini değiştir (EAR / Klasik) |
 | `q` | Çıkış |
+
+Sunumda 20-20-20 hatırlatıcısını hızlı göstermek için `config.yaml` dosyasında
+`demo_modu: true` yapın: çalışma süresi 30 saniyeye, mola süresi 5 saniyeye iner.

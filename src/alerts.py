@@ -10,6 +10,14 @@ def _show_popup(title, message):
         print(f"[{title}] {message}")
 
 
+def play_sound():
+    if sys.platform.startswith("win"):
+        import winsound
+        threading.Thread(target=winsound.MessageBeep, args=(winsound.MB_ICONEXCLAMATION,), daemon=True).start()
+    else:
+        print("\a", end="", flush=True)
+
+
 class AlertManager:
     def __init__(self, cooldown_seconds, banner_seconds=6):
         self.cooldown_seconds = cooldown_seconds
@@ -18,15 +26,20 @@ class AlertManager:
         self._banner_text = None
         self._banner_until = 0.0
         self._popup_open = False
+        self.counts = {}
 
-    def trigger(self, key, title, message, banner_text, now):
+    def trigger(self, key, title, message, banner_text, now, cooldown=None, popup=True, sound=False):
+        wait = self.cooldown_seconds if cooldown is None else cooldown
         last = self._last_alert.get(key)
-        if last is not None and now - last < self.cooldown_seconds:
+        if last is not None and now - last < wait:
             return False
         self._last_alert[key] = now
+        self.counts[key] = self.counts.get(key, 0) + 1
         self._banner_text = banner_text
         self._banner_until = now + self.banner_seconds
-        if not self._popup_open:
+        if sound:
+            play_sound()
+        if popup and not self._popup_open:
             self._popup_open = True
             threading.Thread(target=self._popup_worker, args=(title, message), daemon=True).start()
         return True
