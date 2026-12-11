@@ -45,7 +45,7 @@ DEFAULTS = {
         "demo_calisma_sn": 30,
         "demo_mola_sn": 5,
     },
-    "kayit": {"klasor": "logs"},
+    "kayit": {"klasor": "logs", "aralik_sn": 60},
 }
 
 

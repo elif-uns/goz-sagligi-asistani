@@ -13,6 +13,8 @@ from src.config import load_config
 from src.distance import DistanceEstimator, DistanceMonitor, default_focal_length
 from src.face_landmarks import FaceLandmarkDetector
 from src.head_pose import HeadPoseEstimator
+from src.logger import UsageLogger
+from src.report import create_report, open_file
 from src.ui import BLUE, GRAY, GREEN, RED, WHITE, YELLOW, SignalGraph, draw_banners, draw_progress, render_sidebar
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +25,13 @@ GRAPH_WINDOW = "Sinyal Grafigi"
 METHOD_NAMES = {"ear": "EAR", "klasik": "Klasik"}
 MODE_NAMES = {"iki_goz": "iki goz", "sol": "tek goz (sol)", "sag": "tek goz (sag)"}
 AWAY_NAMES = {"yana": "yana bakiyor", "yukari": "yukari bakiyor", "yuz_yok": "ekranda degil"}
+
+BREAK_EVENTS = {
+    "uyari": "mola_uyarisi",
+    "mola_tamam": "mola_tamam",
+    "mola_yarida": "mola_yarida",
+    "dogal_mola": "dogal_mola",
+}
 
 ORANGE = (0, 140, 255)
 DARK_RED = (0, 0, 190)
@@ -55,6 +64,7 @@ def main():
     distance_cfg = config["mesafe"]
     break_cfg = config["mola_20_20_20"]
     log_dir = os.path.join(BASE_DIR, config["kayit"]["klasor"])
+    logger = UsageLogger(log_dir, config["kayit"]["aralik_sn"])
 
     detector = FaceLandmarkDetector(MODEL_PATH)
     classical = ClassicalEyeDetector(dark_factor=blink_cfg["klasik_karanlik_katsayi"])
@@ -107,6 +117,7 @@ def main():
         head.start_calibration()
 
     start_calibration(time.time())
+    logger.event(time.time(), "oturum_basladi")
     fps = 0.0
     previous_time = time.time()
 
@@ -200,7 +211,7 @@ def main():
             if active.last_blink_time is not None and now - active.last_blink_time < 0.4:
                 lines.append(("KIRPMA!", YELLOW))
             if low_rate and active.window_full(now):
-                alerts.trigger(
+                triggered = alerts.trigger(
                     key="kirpma",
                     title="Göz Sağlığı Asistanı",
                     message=(f"Göz kırpma hızınız düştü (dakikada {rate:.0f}).\n"
@@ -208,6 +219,8 @@ def main():
                     banner_text="Goz kirpmayi unutma!",
                     now=now,
                 )
+                if triggered:
+                    logger.event(now, "kirpma_uyarisi", f"{rate:.1f} kirpma/dk")
 
             lines.append(("[MESAFE]", WHITE))
             if distances:
@@ -218,6 +231,7 @@ def main():
             if not distance.calibrated:
                 lines.append((f"Kalibrasyon yok: {distance_cfg['kalibrasyon_cm']} cm uzakta k tusuna basin", YELLOW))
             if monitor.update(distances.get(distance_method), now):
+                logger.event(now, "mesafe_uyarisi", f"{distances.get(distance_method, 0):.0f} cm")
                 alerts.trigger(
                     key="mesafe",
                     title="Göz Sağlığı Asistanı",
@@ -233,6 +247,8 @@ def main():
 
             if head.neutral is not None:
                 event = breaks.update(looking_away, now)
+                if event in BREAK_EVENTS:
+                    logger.event(now, BREAK_EVENTS[event])
                 if event == "uyari" or (breaks.state == "uyari" and now - last_break_sound > break_cfg["uyari_tekrar_sn"]):
                     play_sound()
                     last_break_sound = now
@@ -253,6 +269,22 @@ def main():
                 banners.append((f"Mola: {breaks.remaining_break():.0f} sn kaldi, uzaga bakmaya devam et", DARK_GREEN))
             elif breaks.state == "tamam":
                 banners.append(("Mola tamamlandi, tesekkurler!", DARK_GREEN))
+
+        if not ear_blink.calibrating:
+            logger.update(
+                now=now,
+                dt=min(1.0, max(0.0, frame_time)),
+                face_present=landmarks is not None,
+                looking_away=looking_away and landmarks is not None,
+                distance_cm=distances.get(distance_method),
+                too_close=monitor.too_close,
+                totals={
+                    "kirpma_ear": ear_blink.total_blinks,
+                    "kirpma_klasik": classic_blink.total_blinks,
+                    "uzun_kapanma": ear_blink.long_closures,
+                },
+                active_method=active_method,
+            )
 
         banner = alerts.active_banner(now)
         if banner:
@@ -275,9 +307,11 @@ def main():
             break
         if key == ord("c"):
             start_calibration(now)
+            logger.event(now, "kalibrasyon")
         elif key == ord("k"):
             if distance.calibrate(distance_cfg["kalibrasyon_cm"]):
                 info_text = f"Mesafe kalibrasyonu kaydedildi ({distance_cfg['kalibrasyon_cm']} cm)"
+                logger.event(now, "mesafe_kalibrasyonu", f"{distance_cfg['kalibrasyon_cm']} cm")
             else:
                 info_text = "Mesafe kalibrasyonu icin yuz gorunmeli"
             info_until = now + 3
@@ -287,7 +321,19 @@ def main():
             active_method = "klasik" if active_method == "ear" else "ear"
             info_text = f"Aktif kirpma yontemi: {METHOD_NAMES[active_method]}"
             info_until = now + 3
+            logger.event(now, "yontem_degisti", METHOD_NAMES[active_method])
+        elif key == ord("r"):
+            logger.flush(now)
+            report_path, _ = create_report(log_dir, config)
+            if report_path:
+                open_file(report_path)
+                info_text = "Gunluk rapor olusturuldu"
+            else:
+                info_text = "Rapor icin henuz yeterli kayit yok (1 dakika bekleyin)"
+            info_until = now + 3
 
+    logger.event(time.time(), "oturum_bitti")
+    logger.close_session(time.time())
     cap.release()
     cv2.destroyAllWindows()
     detector.close()
